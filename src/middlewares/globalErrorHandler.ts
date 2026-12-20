@@ -14,6 +14,15 @@ const globalErrorHandler: ErrorRequestHandler = (
     if (err instanceof AppError) {
         statusCode = err.statusCode;
         message = err.message;
+    } else if (typeof err?.statusCode === 'number') {
+        statusCode = err.statusCode;
+        message = err.statusCode === 400 ? 'Invalid JSON request body' : err.message;
+    } else if (err?.name === 'ValidationError') {
+        statusCode = 400;
+        message = err.message;
+    } else if (err?.code === 11000) {
+        statusCode = 409;
+        message = 'Category with this name or slug already exists';
     }
     if (res.headersSent) {
         return next(err);
