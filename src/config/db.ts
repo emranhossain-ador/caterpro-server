@@ -3,7 +3,7 @@ import { env } from './env.js';
 
 const connectDB = async (): Promise<void> => {
     try {
-        await mongoose.connect(env.DATABASE_URL,
+        await mongoose.connect(env.MONGO_DB_URL,
             {
                 dbName: 'caterprodb'
             }
