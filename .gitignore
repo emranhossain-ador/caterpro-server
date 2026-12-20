@@ -1,7 +1,8 @@
-node_modules
-.next
-out
-.env*
-!.env.example
-*.tsbuildinfo
-next-env.d.ts
+node_modules/
+.next/
+.env
+.env.local
+.env.development
+.env.production
+.env.test
+dist/
