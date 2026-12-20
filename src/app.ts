@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import router from './routes/index.js';
 import globalErrorHandler from './middlewares/globalErrorHandler.js';
+import ensureDatabaseConnection from './middlewares/ensureDatabaseConnection.js';
 
 const app = express();
 
@@ -20,6 +21,7 @@ app.get('/', (req, res) => {
 });
 
 // Register all application routes
+app.use('/api/v1', ensureDatabaseConnection);
 app.use('/api/v1', router);
 // Global error handler
 app.use(globalErrorHandler);

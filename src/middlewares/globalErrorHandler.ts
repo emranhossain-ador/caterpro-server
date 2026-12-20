@@ -22,7 +22,7 @@ const globalErrorHandler: ErrorRequestHandler = (
         message = err.message;
     } else if (err?.code === 11000) {
         statusCode = 409;
-        message = 'Category with this name or slug already exists';
+        message = 'A record with this unique value already exists';
     }
     if (res.headersSent) {
         return next(err);
