@@ -8,3 +8,5 @@ export interface ICategory {
     createdAt?: Date;
     updatedAt?: Date;
 }
+
+export type ICategoryUpdate = Partial<Omit<ICategory, "_id" | "createdAt" | "updatedAt">>;
