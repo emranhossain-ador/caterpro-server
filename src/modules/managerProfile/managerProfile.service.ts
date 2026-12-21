@@ -20,9 +20,7 @@ const createManagerProfile = async (payload: IManagerProfile) => {
 
     return ManagerProfile.create({
         ...payload,
-        businessName,
-        verificationStatus: payload.verificationStatus ?? "PENDING",
-        isApproved: payload.verificationStatus === "APPROVED",
+        businessName
     });
 };
 
@@ -38,6 +36,22 @@ const getManagerProfileById = async (id: string) => {
     return profile;
 };
 
+const getManagerProfileByUserId = async (userId: string) => {
+    if (!mongoose.isValidObjectId(userId)) {
+        throw new AppError(400, "Invalid user ID");
+    }
+
+    const profile = await ManagerProfile.findOne({ userId });
+    if (!profile) {
+        throw new AppError(404, "Manager profile not found for this user");
+    }
+    return profile;
+};
+
+const getAllManagerProfiles = async () => {
+    return ManagerProfile.find().sort({ createdAt: -1 }).exec();
+};
+
 const updateManagerProfile = async (id: string, payload: IManagerProfileUpdate) => {
     if (!mongoose.isValidObjectId(id)) {
         throw new AppError(400, "Invalid manager profile ID");
@@ -51,8 +65,7 @@ const updateManagerProfile = async (id: string, payload: IManagerProfileUpdate) 
         "businessPhone",
         "businessAddress",
         "businessLogo",
-        "businessImages",
-        "verificationStatus",
+        "businessImages"
     ];
 
     for (const field of allowedFields) {
@@ -66,10 +79,6 @@ const updateManagerProfile = async (id: string, payload: IManagerProfileUpdate) 
         if (!updateData.businessName) {
             throw new AppError(400, "Business name cannot be empty");
         }
-    }
-
-    if (updateData.verificationStatus !== undefined) {
-        updateData.isApproved = updateData.verificationStatus === "APPROVED";
     }
 
     const updatedProfile = await ManagerProfile.findByIdAndUpdate(id, updateData, {
@@ -96,7 +105,9 @@ const deleteManagerProfile = async (id: string) => {
 
 export const ManagerProfileService = {
     createManagerProfile,
+    getAllManagerProfiles,
     getManagerProfileById,
+    getManagerProfileByUserId,
     updateManagerProfile,
     deleteManagerProfile,
 };

@@ -39,15 +39,7 @@ const managerProfileSchema = new Schema<IManagerProfile>(
             type: [String],
             default: [],
         },
-        verificationStatus: {
-            type: String,
-            enum: ["PENDING", "APPROVED", "REJECTED"],
-            default: "PENDING",
-        },
-        isApproved: {
-            type: Boolean,
-            default: false,
-        },
+   
     },
     { timestamps: true },
 );

@@ -11,8 +11,6 @@ export interface IManagerProfile {
     businessAddress?: string;
     businessLogo?: string;
     businessImages?: string[];
-    verificationStatus?: VerificationStatus;
-    isApproved?: boolean;
     createdAt?: Date;
     updatedAt?: Date;
 }
@@ -20,3 +18,4 @@ export interface IManagerProfile {
 export type IManagerProfileUpdate = Partial<
     Omit<IManagerProfile, "userId" | "createdAt" | "updatedAt">
 >;
+
