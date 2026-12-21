@@ -143,6 +143,77 @@ const getAllCateringPackages = async () => {
         .exec();
 };
 
+const getPublicCateringPackages = async (filters: {
+    search?: string;
+    categoryId?: string;
+    minPrice?: number;
+    maxPrice?: number;
+    sort?: "asc" | "desc";
+    page?: number;
+    pageSize?: number;
+}) => {
+    const query: {
+        status: "PUBLISHED";
+        availabilityStatus: { $ne: "UNAVAILABLE" };
+        name?: { $regex: string; $options: "i" };
+        categoryId?: string;
+        pricePerPerson?: { $gte?: number; $lte?: number };
+    } = {
+        status: "PUBLISHED",
+        availabilityStatus: { $ne: "UNAVAILABLE" },
+    };
+
+    const search = filters.search?.trim().slice(0, 100);
+    if (search) {
+        const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        query.name = { $regex: escaped, $options: "i" };
+    }
+
+    if (filters.categoryId) {
+        if (!mongoose.isValidObjectId(filters.categoryId)) {
+            throw new AppError(400, "Invalid categoryId");
+        }
+        query.categoryId = filters.categoryId;
+    }
+
+    const { minPrice, maxPrice } = filters;
+    if (minPrice !== undefined && (!Number.isFinite(minPrice) || minPrice < 0)) {
+        throw new AppError(400, "minPrice must be a non-negative number");
+    }
+    if (maxPrice !== undefined && (!Number.isFinite(maxPrice) || maxPrice < 0)) {
+        throw new AppError(400, "maxPrice must be a non-negative number");
+    }
+    if (minPrice !== undefined && maxPrice !== undefined && minPrice > maxPrice) {
+        throw new AppError(400, "minPrice cannot be greater than maxPrice");
+    }
+    if (minPrice !== undefined || maxPrice !== undefined) {
+        query.pricePerPerson = {
+            ...(minPrice !== undefined ? { $gte: minPrice } : {}),
+            ...(maxPrice !== undefined ? { $lte: maxPrice } : {}),
+        };
+    }
+
+    const pageSize = Math.min(Math.max(Math.floor(filters.pageSize ?? 9), 1), 50);
+    const requestedPage = Math.max(Math.floor(filters.page ?? 1), 1);
+    const total = await CateringPackage.countDocuments(query);
+    const totalPages = Math.ceil(total / pageSize);
+    const page = Math.min(requestedPage, Math.max(totalPages, 1));
+    const sort: Record<string, 1 | -1> = filters.sort === "asc"
+        ? { pricePerPerson: 1, _id: 1 }
+        : filters.sort === "desc"
+          ? { pricePerPerson: -1, _id: 1 }
+          : { createdAt: -1 };
+
+    const items = await CateringPackage.find(query)
+        .populate("categoryId")
+        .sort(sort)
+        .skip((page - 1) * pageSize)
+        .limit(pageSize)
+        .exec();
+
+    return { items, total, page, pageSize, totalPages };
+};
+
 const getCateringPackageById = async (id: string) => {
     if (!mongoose.isValidObjectId(id)) {
         throw new AppError(400, "Invalid catering package ID");
@@ -276,6 +347,7 @@ const deleteCateringPackage = async (id: string) => {
 export const CateringPackageService = {
     createCateringPackage,
     getAllCateringPackages,
+    getPublicCateringPackages,
     getCateringPackageById,
     getCateringPackageBySlug,
     updateCateringPackage,

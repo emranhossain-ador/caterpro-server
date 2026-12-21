@@ -5,6 +5,7 @@ const router = Router();
 
 router.post("/", CateringPackageController.createCateringPackage);
 router.get("/", CateringPackageController.getAllCateringPackages);
+router.get("/public", CateringPackageController.getPublicCateringPackages);
 router.get("/slug/:slug", CateringPackageController.getCateringPackageBySlug);
 router.get("/:id", CateringPackageController.getCateringPackageById);
 router.patch("/:id", CateringPackageController.updateCateringPackage);

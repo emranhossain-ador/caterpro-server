@@ -1,4 +1,5 @@
 import { NextFunction, Request, Response } from "express";
+import AppError from "../../errors/AppError.js";
 import { CateringPackageService } from "./cateringPackage.service.js";
 
 const createCateringPackage = async (req: Request, res: Response, next: NextFunction) => {
@@ -20,6 +21,42 @@ const getAllCateringPackages = async (req: Request, res: Response, next: NextFun
         res.status(200).json({
             success: true,
             message: "Catering packages fetched successfully",
+            data: result,
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+const getPublicCateringPackages = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+        const numberParam = (value: unknown, name: string) => {
+            if (value === undefined) return undefined;
+            if (typeof value !== "string" || !value.trim()) return undefined;
+            const parsed = Number(value);
+            if (!Number.isFinite(parsed)) {
+                throw new AppError(400, `${name} must be a number`);
+            }
+            return parsed;
+        };
+        const rawSort = typeof req.query.sort === "string" ? req.query.sort : undefined;
+        if (rawSort && rawSort !== "asc" && rawSort !== "desc") {
+            throw new AppError(400, "sort must be asc or desc");
+        }
+
+        const result = await CateringPackageService.getPublicCateringPackages({
+            search: typeof req.query.search === "string" ? req.query.search : undefined,
+            categoryId: typeof req.query.categoryId === "string" ? req.query.categoryId : undefined,
+            minPrice: numberParam(req.query.minPrice, "minPrice"),
+            maxPrice: numberParam(req.query.maxPrice, "maxPrice"),
+            sort: rawSort as "asc" | "desc" | undefined,
+            page: numberParam(req.query.page, "page"),
+            pageSize: numberParam(req.query.pageSize, "pageSize"),
+        });
+
+        res.status(200).json({
+            success: true,
+            message: "Published catering packages fetched successfully",
             data: result,
         });
     } catch (error) {
@@ -86,6 +123,7 @@ const deleteCateringPackage = async (req: Request, res: Response, next: NextFunc
 export const CateringPackageController = {
     createCateringPackage,
     getAllCateringPackages,
+    getPublicCateringPackages,
     getCateringPackageBySlug,
     getCateringPackageById,
     updateCateringPackage,
