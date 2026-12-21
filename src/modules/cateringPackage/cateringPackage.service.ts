@@ -155,6 +155,22 @@ const getCateringPackageById = async (id: string) => {
     return result;
 };
 
+const getCateringPackageBySlug = async (slug: string) => {
+    const result = await CateringPackage.findOne({
+        slug: slug.trim(),
+        status: "PUBLISHED",
+        availabilityStatus: { $ne: "UNAVAILABLE" },
+    })
+        .populate("categoryId")
+        .populate("managerId")
+        .populate("menuItems");
+
+    if (!result) {
+        throw new AppError(404, "Catering package not found");
+    }
+    return result;
+};
+
 const updateCateringPackage = async (id: string, payload: ICateringPackageUpdate) => {
     if (!mongoose.isValidObjectId(id)) {
         throw new AppError(400, "Invalid catering package ID");
@@ -261,6 +277,7 @@ export const CateringPackageService = {
     createCateringPackage,
     getAllCateringPackages,
     getCateringPackageById,
+    getCateringPackageBySlug,
     updateCateringPackage,
     deleteCateringPackage,
 };
