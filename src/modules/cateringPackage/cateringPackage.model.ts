@@ -1,35 +1,9 @@
 import mongoose, { Schema } from "mongoose";
 import {
     AvailabilityStatus,
-    ICateringMenuItem,
     ICateringPackage,
     PackageStatus,
 } from "./cateringPackage.interface.js";
-
-const menuItemSchema = new Schema<ICateringMenuItem>({
-    name: {
-        type: String,
-        required: true,
-        trim: true,
-    },
-    description: {
-        type: String,
-        trim: true,
-    },
-    category: {
-        type: String,
-        trim: true,
-    },
-    image: String,
-    isVegetarian: {
-        type: Boolean,
-        default: false,
-    },
-    isAvailable: {
-        type: Boolean,
-        default: true,
-    },
-});
 
 const cateringPackageSchema = new Schema<ICateringPackage>(
     {
@@ -85,11 +59,10 @@ const cateringPackageSchema = new Schema<ICateringPackage>(
             validate: Number.isInteger,
         },
         menuItems: {
-            type: [menuItemSchema],
-            default: [],
-        },
-        features: {
-            type: [String],
+            type: [{
+                type: Schema.Types.ObjectId,
+                ref: "MenuItem",
+            }],
             default: [],
         },
         isFeatured: {

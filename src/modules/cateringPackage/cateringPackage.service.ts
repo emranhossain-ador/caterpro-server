@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import AppError from "../../errors/AppError.js";
 import { Category } from "../category/category.model.js";
 import { ManagerProfile } from "../managerProfile/managerProfile.model.js";
+import { MenuItem } from "../menuItem/menuItem.model.js";
 import {
     ICateringPackageInput,
     ICateringPackageUpdate,
@@ -72,6 +73,35 @@ const validateReferences = async (managerId: string, categoryId: string): Promis
     }
 };
 
+const validateMenuItemIds = async (
+    menuItemIds: unknown,
+    managerId: string,
+): Promise<mongoose.Types.ObjectId[]> => {
+    if (menuItemIds === undefined) {
+        return [];
+    }
+    if (!Array.isArray(menuItemIds)) {
+        throw new AppError(400, "menuItems must be an array of menu item IDs");
+    }
+
+    const uniqueIds = [...new Set(menuItemIds.map((id) => String(id)))];
+    if (uniqueIds.some((id) => !mongoose.isValidObjectId(id))) {
+        throw new AppError(400, "menuItems must contain valid menu item IDs");
+    }
+
+    if (uniqueIds.length > 0) {
+        const matchingItems = await MenuItem.countDocuments({
+            _id: { $in: uniqueIds },
+            manager: managerId,
+        });
+        if (matchingItems !== uniqueIds.length) {
+            throw new AppError(400, "Each selected menu item must belong to this package's manager");
+        }
+    }
+
+    return uniqueIds.map((id) => new mongoose.Types.ObjectId(id));
+};
+
 const createCateringPackage = async (payload: ICateringPackageInput) => {
     const name = payload.name?.trim();
     if (!name) {
@@ -83,6 +113,7 @@ const createCateringPackage = async (payload: ICateringPackageInput) => {
     await validateReferences(managerId, categoryId);
 
     validateGuestRange(payload.minimumGuests, payload.maximumGuests);
+    const menuItems = await validateMenuItemIds(payload.menuItems, managerId);
 
     const slug = payload.slug?.trim() || createSlug(name);
     if (!slug) {
@@ -101,11 +132,15 @@ const createCateringPackage = async (payload: ICateringPackageInput) => {
         name,
         slug,
         images: normalizeImages(payload.images),
+        menuItems,
     });
 };
 
 const getAllCateringPackages = async () => {
-    return CateringPackage.find().sort({ createdAt: -1 }).exec();
+    return CateringPackage.find()
+        .populate("menuItems")
+        .sort({ createdAt: -1 })
+        .exec();
 };
 
 const getCateringPackageById = async (id: string) => {
@@ -113,7 +148,7 @@ const getCateringPackageById = async (id: string) => {
         throw new AppError(400, "Invalid catering package ID");
     }
 
-    const result = await CateringPackage.findById(id);
+    const result = await CateringPackage.findById(id).populate("menuItems");
     if (!result) {
         throw new AppError(404, "Catering package not found");
     }
@@ -185,6 +220,10 @@ const updateCateringPackage = async (id: string, payload: ICateringPackageUpdate
         updateData.images = normalizeImages(updateData.images);
     }
 
+    if (payload.menuItems !== undefined) {
+        updateData.menuItems = await validateMenuItemIds(payload.menuItems, String(existing.managerId));
+    }
+
     const minimumGuests = updateData.minimumGuests ?? existing.minimumGuests;
     const maximumGuests = updateData.maximumGuests ?? existing.maximumGuests;
     validateGuestRange(minimumGuests, maximumGuests);
@@ -203,7 +242,7 @@ const updateCateringPackage = async (id: string, payload: ICateringPackageUpdate
     return CateringPackage.findByIdAndUpdate(id, updateData, {
         new: true,
         runValidators: true,
-    });
+    }).populate("menuItems");
 };
 
 const deleteCateringPackage = async (id: string) => {
