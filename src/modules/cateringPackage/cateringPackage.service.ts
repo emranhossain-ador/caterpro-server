@@ -1,0 +1,227 @@
+import mongoose from "mongoose";
+import AppError from "../../errors/AppError.js";
+import { Category } from "../category/category.model.js";
+import { ManagerProfile } from "../managerProfile/managerProfile.model.js";
+import {
+    ICateringPackageInput,
+    ICateringPackageUpdate,
+} from "./cateringPackage.interface.js";
+import { CateringPackage } from "./cateringPackage.model.js";
+
+const createSlug = (name: string): string => name
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
+const normalizeImages = (images: unknown): string[] => {
+    if (images === undefined || images === null) {
+        return [];
+    }
+    if (!Array.isArray(images)) {
+        throw new AppError(400, "images must be an array of image URLs");
+    }
+
+    const cleaned: string[] = [];
+    const seen = new Set<string>();
+    for (const entry of images) {
+        if (typeof entry !== "string") {
+            throw new AppError(400, "Each image must be a URL string");
+        }
+        const trimmed = entry.trim();
+        if (!trimmed || seen.has(trimmed)) {
+            continue;
+        }
+        seen.add(trimmed);
+        cleaned.push(trimmed);
+    }
+
+    return cleaned;
+};
+
+const validateGuestRange = (minimumGuests: number, maximumGuests: number): void => {
+    if (!Number.isInteger(minimumGuests) || minimumGuests < 1) {
+        throw new AppError(400, "minimumGuests must be a positive integer");
+    }
+    if (!Number.isInteger(maximumGuests) || maximumGuests < 1) {
+        throw new AppError(400, "maximumGuests must be a positive integer");
+    }
+    if (maximumGuests < minimumGuests) {
+        throw new AppError(400, "maximumGuests cannot be less than minimumGuests");
+    }
+};
+
+const validateReferences = async (managerId: string, categoryId: string): Promise<void> => {
+    if (!mongoose.isValidObjectId(managerId)) {
+        throw new AppError(400, "Invalid managerId");
+    }
+    if (!mongoose.isValidObjectId(categoryId)) {
+        throw new AppError(400, "Invalid categoryId");
+    }
+
+    const [manager, category] = await Promise.all([
+        ManagerProfile.exists({ _id: managerId }),
+        Category.exists({ _id: categoryId }),
+    ]);
+
+    if (!manager) {
+        throw new AppError(404, "Manager profile not found");
+    }
+    if (!category) {
+        throw new AppError(404, "Category not found");
+    }
+};
+
+const createCateringPackage = async (payload: ICateringPackageInput) => {
+    const name = payload.name?.trim();
+    if (!name) {
+        throw new AppError(400, "Package name is required");
+    }
+
+    const managerId = String(payload.managerId ?? "");
+    const categoryId = String(payload.categoryId ?? "");
+    await validateReferences(managerId, categoryId);
+
+    validateGuestRange(payload.minimumGuests, payload.maximumGuests);
+
+    const slug = payload.slug?.trim() || createSlug(name);
+    if (!slug) {
+        throw new AppError(400, "A valid package slug is required");
+    }
+
+    const duplicate = await CateringPackage.findOne({ managerId, slug });
+    if (duplicate) {
+        throw new AppError(409, "This manager already has a package with that slug");
+    }
+
+    return CateringPackage.create({
+        ...payload,
+        managerId,
+        categoryId,
+        name,
+        slug,
+        images: normalizeImages(payload.images),
+    });
+};
+
+const getAllCateringPackages = async () => {
+    return CateringPackage.find().sort({ createdAt: -1 }).exec();
+};
+
+const getCateringPackageById = async (id: string) => {
+    if (!mongoose.isValidObjectId(id)) {
+        throw new AppError(400, "Invalid catering package ID");
+    }
+
+    const result = await CateringPackage.findById(id);
+    if (!result) {
+        throw new AppError(404, "Catering package not found");
+    }
+    return result;
+};
+
+const updateCateringPackage = async (id: string, payload: ICateringPackageUpdate) => {
+    if (!mongoose.isValidObjectId(id)) {
+        throw new AppError(400, "Invalid catering package ID");
+    }
+
+    const existing = await CateringPackage.findById(id);
+    if (!existing) {
+        throw new AppError(404, "Catering package not found");
+    }
+
+    const updateData: ICateringPackageUpdate = {};
+    const allowedFields: (keyof ICateringPackageUpdate)[] = [
+        "categoryId",
+        "name",
+        "slug",
+        "description",
+        "images",
+        "pricePerPerson",
+        "minimumGuests",
+        "maximumGuests",
+        "estimatedPreparationTime",
+        "menuItems",
+        "features",
+        "isFeatured",
+        "availabilityStatus",
+        "status",
+    ];
+
+    for (const field of allowedFields) {
+        if (payload[field] !== undefined) {
+            Object.assign(updateData, { [field]: payload[field] });
+        }
+    }
+
+    if (updateData.categoryId !== undefined) {
+        const categoryId = String(updateData.categoryId);
+        if (!mongoose.isValidObjectId(categoryId)) {
+            throw new AppError(400, "Invalid categoryId");
+        }
+        if (!await Category.exists({ _id: categoryId })) {
+            throw new AppError(404, "Category not found");
+        }
+    }
+
+    if (updateData.name !== undefined) {
+        updateData.name = updateData.name.trim();
+        if (!updateData.name) {
+            throw new AppError(400, "Package name cannot be empty");
+        }
+        if (updateData.slug === undefined) {
+            updateData.slug = createSlug(updateData.name);
+        }
+    }
+
+    if (updateData.slug !== undefined) {
+        updateData.slug = updateData.slug.trim();
+        if (!updateData.slug) {
+            throw new AppError(400, "Package slug cannot be empty");
+        }
+    }
+
+    if (updateData.images !== undefined) {
+        updateData.images = normalizeImages(updateData.images);
+    }
+
+    const minimumGuests = updateData.minimumGuests ?? existing.minimumGuests;
+    const maximumGuests = updateData.maximumGuests ?? existing.maximumGuests;
+    validateGuestRange(minimumGuests, maximumGuests);
+
+    if (updateData.slug !== undefined) {
+        const duplicate = await CateringPackage.findOne({
+            _id: { $ne: id },
+            managerId: existing.managerId,
+            slug: updateData.slug,
+        });
+        if (duplicate) {
+            throw new AppError(409, "This manager already has a package with that slug");
+        }
+    }
+
+    return CateringPackage.findByIdAndUpdate(id, updateData, {
+        new: true,
+        runValidators: true,
+    });
+};
+
+const deleteCateringPackage = async (id: string) => {
+    if (!mongoose.isValidObjectId(id)) {
+        throw new AppError(400, "Invalid catering package ID");
+    }
+
+    const result = await CateringPackage.findByIdAndDelete(id);
+    if (!result) {
+        throw new AppError(404, "Catering package not found");
+    }
+    return result;
+};
+
+export const CateringPackageService = {
+    createCateringPackage,
+    getAllCateringPackages,
+    getCateringPackageById,
+    updateCateringPackage,
+    deleteCateringPackage,
+};

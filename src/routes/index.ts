@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { CategoryRouters } from '../modules/category/category.route.js';
 import { ManagerProfileRouters } from '../modules/managerProfile/managerProfile.route.js';
+import { CateringPackageRouters } from '../modules/cateringPackage/cateringPackage.route.js';
 
 const router = Router();
 const moduleRoutes = [
@@ -11,6 +12,10 @@ const moduleRoutes = [
     {
         path: '/manager-profiles',
         route: ManagerProfileRouters,
+    },
+    {
+        path: '/catering-packages',
+        route: CateringPackageRouters,
     },
 ];
 moduleRoutes.forEach((route) => {
