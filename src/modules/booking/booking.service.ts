@@ -58,6 +58,22 @@ const createBooking = async (customerId: string, payload: ICreateBookingInput) =
         throw new AppError(400, "This package is not currently available");
     }
 
+    const activeStatuses = [
+        BookingStatus.PENDING,
+        BookingStatus.CONFIRMED,
+        BookingStatus.PREPARATION,
+        BookingStatus.IN_PROGRESS,
+    ];
+    const existingActiveBooking = await Booking.exists({
+        customerId,
+        packageId,
+        bookingStatus: { $in: activeStatuses },
+    });
+    if (existingActiveBooking) {
+        throw new AppError(409, "You already have an active booking for this package");
+    }
+    const activeKey = `${customerId}:${packageId}`;
+
     if (!Number.isInteger(payload.guestCount) || payload.guestCount < 1) {
         throw new AppError(400, "guestCount must be a positive integer");
     }
@@ -130,7 +146,8 @@ const createBooking = async (customerId: string, payload: ICreateBookingInput) =
     }
     const now = new Date();
 
-    return Booking.create({
+    try {
+        return await Booking.create({
         bookingNumber: generateBookingNumber(),
         customerId: new mongoose.Types.ObjectId(customerId),
         managerId: cateringPackage.managerId,
@@ -150,20 +167,30 @@ const createBooking = async (customerId: string, payload: ICreateBookingInput) =
         pricePerPerson,
         totalAmount,
         bookingStatus: BookingStatus.PENDING,
+        activeKey,
         statusHistory: [{
             status: BookingStatus.PENDING,
             changedBy: new mongoose.Types.ObjectId(customerId),
             changedAt: now,
             note: "Booking request created",
         }],
-    });
+        });
+    } catch (error) {
+        if (error && typeof error === "object" && "code" in error && error.code === 11000) {
+            throw new AppError(409, "You already have an active booking for this package");
+        }
+        throw error;
+    }
 };
 
 const getBookingsForUser = async (userId: string) => {
     const managerProfile = await ManagerProfile.findOne({ userId }).select("_id");
     const filter = managerProfile
-        ? { $or: [{ customerId: userId }, { managerId: managerProfile._id }] }
-        : { customerId: userId };
+        ? { $or: [
+            { customerId: userId, hiddenFromCustomerAt: { $exists: false } },
+            { managerId: managerProfile._id },
+        ] }
+        : { customerId: userId, hiddenFromCustomerAt: { $exists: false } };
     return Booking.find(filter).sort({ createdAt: -1 }).exec();
 };
 
@@ -174,8 +201,11 @@ const getBookingByIdForUser = async (id: string, userId: string) => {
 
     const managerProfile = await ManagerProfile.findOne({ userId }).select("_id");
     const accessFilter = managerProfile
-        ? { $or: [{ customerId: userId }, { managerId: managerProfile._id }] }
-        : { customerId: userId };
+        ? { $or: [
+            { customerId: userId, hiddenFromCustomerAt: { $exists: false } },
+            { managerId: managerProfile._id },
+        ] }
+        : { customerId: userId, hiddenFromCustomerAt: { $exists: false } };
     const booking = await Booking.findOne({
         _id: id,
         ...accessFilter,
@@ -231,12 +261,33 @@ const updateBookingStatus = async (
     }
 
     booking.bookingStatus = payload.status;
+    if ([BookingStatus.REJECTED, BookingStatus.COMPLETED].includes(payload.status)) {
+        booking.activeKey = undefined;
+    }
     booking.statusHistory.push({
         status: payload.status,
         changedBy: new mongoose.Types.ObjectId(userId),
         changedAt: new Date(),
         note,
     });
+    await booking.save();
+    return booking;
+};
+
+const deleteBookingForCustomer = async (id: string, customerId: string) => {
+    if (!mongoose.isValidObjectId(id)) {
+        throw new AppError(400, "Invalid booking ID");
+    }
+
+    const booking = await Booking.findOne({ _id: id, customerId });
+    if (!booking || booking.hiddenFromCustomerAt) {
+        throw new AppError(404, "Booking not found");
+    }
+    if (![BookingStatus.CANCELLED, BookingStatus.REJECTED].includes(booking.bookingStatus)) {
+        throw new AppError(400, "Only cancelled or rejected bookings can be removed from your history");
+    }
+
+    booking.hiddenFromCustomerAt = new Date();
     await booking.save();
     return booking;
 };
@@ -262,6 +313,7 @@ const cancelBooking = async (id: string, customerId: string, note?: string) => {
     }
 
     booking.bookingStatus = BookingStatus.CANCELLED;
+    booking.activeKey = undefined;
     booking.statusHistory.push({
         status: BookingStatus.CANCELLED,
         changedBy: new mongoose.Types.ObjectId(customerId),
@@ -278,4 +330,5 @@ export const BookingService = {
     getBookingByIdForUser,
     updateBookingStatus,
     cancelBooking,
+    deleteBookingForCustomer,
 };

@@ -59,6 +59,20 @@ const updateBookingStatus = async (req: Request, res: Response, next: NextFuncti
     }
 };
 
+const deleteBookingForCustomer = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+        const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+        const result = await BookingService.deleteBookingForCustomer(id, res.locals.authUserId);
+        res.status(200).json({
+            success: true,
+            message: "Booking removed from customer history",
+            data: result,
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
 const cancelBooking = async (req: Request, res: Response, next: NextFunction) => {
     try {
         const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
@@ -84,4 +98,5 @@ export const BookingController = {
     getBookingById,
     updateBookingStatus,
     cancelBooking,
+    deleteBookingForCustomer,
 };

@@ -122,11 +122,14 @@ const bookingSchema = new Schema<IBooking>(
             type: [statusHistorySchema],
             default: [],
         },
+        activeKey: { type: String },
+        hiddenFromCustomerAt: { type: Date },
     },
     { timestamps: true },
 );
 
 bookingSchema.index({ customerId: 1, createdAt: -1 });
 bookingSchema.index({ managerId: 1, createdAt: -1 });
+bookingSchema.index({ activeKey: 1 }, { unique: true, sparse: true });
 
 export const Booking = mongoose.model<IBooking>("Booking", bookingSchema);

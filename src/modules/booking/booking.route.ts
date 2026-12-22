@@ -9,6 +9,7 @@ router.use(authenticateJWT);
 router.post("/", authorizeRoles("customer"), BookingController.createBooking);
 router.get("/", BookingController.getBookingsForUser);
 router.get("/:id", BookingController.getBookingById);
+router.delete("/:id", authorizeRoles("customer"), BookingController.deleteBookingForCustomer);
 router.patch("/:id/status", authorizeRoles("manager"), BookingController.updateBookingStatus);
 router.post("/:id/cancel", authorizeRoles("customer"), BookingController.cancelBooking);
 

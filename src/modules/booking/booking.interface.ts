@@ -67,6 +67,10 @@ export interface IBooking {
     bookingStatus: BookingStatus;
     paymentStatus: PaymentStatus;
     statusHistory: IBookingStatusHistory[];
+    /** Unique while the booking is active; removed after cancellation, rejection or completion. */
+    activeKey?: string;
+    /** Customer-only soft removal; the assigned manager retains the audit record. */
+    hiddenFromCustomerAt?: Date;
     createdAt?: Date;
     updatedAt?: Date;
 }
