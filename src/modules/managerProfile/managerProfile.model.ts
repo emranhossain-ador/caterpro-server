@@ -35,10 +35,6 @@ const managerProfileSchema = new Schema<IManagerProfile>(
             type: String,
             trim: true,
         },
-        businessImages: {
-            type: [String],
-            default: [],
-        },
    
     },
     { timestamps: true },

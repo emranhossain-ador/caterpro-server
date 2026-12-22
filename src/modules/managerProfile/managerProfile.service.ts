@@ -3,7 +3,33 @@ import AppError from "../../errors/AppError.js";
 import { IManagerProfile, IManagerProfileUpdate } from "./managerProfile.interface.js";
 import { ManagerProfile } from "./managerProfile.model.js";
 
+let businessImagesMigration: Promise<void> | null = null;
+
+const migrateBusinessImagesToLogo = async () => {
+    if (!businessImagesMigration) {
+        businessImagesMigration = ManagerProfile.collection.updateMany(
+            { businessImages: { $exists: true } },
+            [
+                {
+                    $set: {
+                        businessLogo: {
+                            $ifNull: ["$businessLogo", { $arrayElemAt: ["$businessImages", 0] }],
+                        },
+                    },
+                },
+                { $unset: "businessImages" },
+            ],
+        ).then(() => undefined).catch((error: unknown) => {
+            businessImagesMigration = null;
+            throw error;
+        });
+    }
+
+    await businessImagesMigration;
+};
+
 const createManagerProfile = async (payload: IManagerProfile) => {
+    await migrateBusinessImagesToLogo();
     if (!payload.userId || !mongoose.isValidObjectId(payload.userId)) {
         throw new AppError(400, "A valid userId is required");
     }
@@ -25,6 +51,7 @@ const createManagerProfile = async (payload: IManagerProfile) => {
 };
 
 const getManagerProfileById = async (id: string) => {
+    await migrateBusinessImagesToLogo();
     if (!mongoose.isValidObjectId(id)) {
         throw new AppError(400, "Invalid manager profile ID");
     }
@@ -37,6 +64,7 @@ const getManagerProfileById = async (id: string) => {
 };
 
 const getManagerProfileByUserId = async (userId: string) => {
+    await migrateBusinessImagesToLogo();
     if (!mongoose.isValidObjectId(userId)) {
         throw new AppError(400, "Invalid user ID");
     }
@@ -49,10 +77,12 @@ const getManagerProfileByUserId = async (userId: string) => {
 };
 
 const getAllManagerProfiles = async () => {
+    await migrateBusinessImagesToLogo();
     return ManagerProfile.find().sort({ createdAt: -1 }).exec();
 };
 
 const updateManagerProfile = async (id: string, payload: IManagerProfileUpdate) => {
+    await migrateBusinessImagesToLogo();
     if (!mongoose.isValidObjectId(id)) {
         throw new AppError(400, "Invalid manager profile ID");
     }
@@ -64,8 +94,7 @@ const updateManagerProfile = async (id: string, payload: IManagerProfileUpdate) 
         "businessEmail",
         "businessPhone",
         "businessAddress",
-        "businessLogo",
-        "businessImages"
+        "businessLogo"
     ];
 
     for (const field of allowedFields) {
@@ -92,6 +121,7 @@ const updateManagerProfile = async (id: string, payload: IManagerProfileUpdate) 
 };
 
 const deleteManagerProfile = async (id: string) => {
+    await migrateBusinessImagesToLogo();
     if (!mongoose.isValidObjectId(id)) {
         throw new AppError(400, "Invalid manager profile ID");
     }

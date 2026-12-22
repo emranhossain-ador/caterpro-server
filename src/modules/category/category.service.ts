@@ -38,7 +38,7 @@ const createCategory = async (payload: ICategory) => {
 
 // Handle get all category 
 const getAllCategories = async () => {
-    const result = await Category.find().sort({ createdAt: -1 }).limit(10).exec();
+    const result = await Category.find().sort({ createdAt: -1 }).exec();
     return result;
 }
 

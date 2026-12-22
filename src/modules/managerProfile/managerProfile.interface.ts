@@ -10,7 +10,6 @@ export interface IManagerProfile {
     businessPhone?: string;
     businessAddress?: string;
     businessLogo?: string;
-    businessImages?: string[];
     createdAt?: Date;
     updatedAt?: Date;
 }
