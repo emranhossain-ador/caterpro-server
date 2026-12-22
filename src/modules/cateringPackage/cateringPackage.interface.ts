@@ -14,6 +14,10 @@ export interface ICateringPackage {
     minimumGuests: number;
     maximumGuests: number;
     estimatedPreparationTime: number;
+    /** Minutes of preparation buffer before the event start that keep the slot blocked for other bookings. */
+    preparationBufferMinutes: number;
+    /** Minutes of cleanup buffer after the event end that keep the slot blocked for other bookings. */
+    cleanupBufferMinutes: number;
     menuItems?: Types.ObjectId[];
     features?: string[];
     isFeatured?: boolean;

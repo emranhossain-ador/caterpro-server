@@ -7,7 +7,9 @@
     "dev": "nodemon --watch src --ext ts,json --exec tsx src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc --noEmit",
+    "test": "tsx --test tests/unit/availability.test.ts",
+    "test:integration": "tsx --test tests/integration/booking-availability.test.ts"
   },
   "keywords": [],
   "author": "",

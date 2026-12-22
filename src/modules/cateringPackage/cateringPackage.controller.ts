@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from "express";
 import AppError from "../../errors/AppError.js";
+import { BookingService } from "../booking/booking.service.js";
 import { ManagerProfileService } from "../managerProfile/managerProfile.service.js";
 import { CateringPackageService } from "./cateringPackage.service.js";
 
@@ -103,6 +104,40 @@ const getCateringPackageBySlug = async (req: Request, res: Response, next: NextF
     }
 };
 
+const checkPackageAvailability = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+        const packageId = Array.isArray(req.params.packageId) ? req.params.packageId[0] : req.params.packageId;
+        const result = await BookingService.checkPackageAvailability(
+            packageId,
+            req.query.date,
+            req.query.startTime,
+            req.query.endTime,
+        );
+        // Shape matches the availability contract: { success, available, message }.
+        res.status(200).json({
+            success: true,
+            available: result.available,
+            message: result.message,
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+const getPackageSchedule = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+        const packageId = Array.isArray(req.params.packageId) ? req.params.packageId[0] : req.params.packageId;
+        const result = await BookingService.getPackageReservedSlots(packageId, req.query.date);
+        res.status(200).json({
+            success: true,
+            message: "Reserved package times fetched successfully",
+            data: result,
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
 const getCateringPackageById = async (req: Request, res: Response, next: NextFunction) => {
     try {
         const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
@@ -158,6 +193,8 @@ export const CateringPackageController = {
     getAllCateringPackages,
     getPublicCateringPackages,
     getCateringPackageBySlug,
+    checkPackageAvailability,
+    getPackageSchedule,
     getCateringPackageById,
     updateCateringPackage,
     deleteCateringPackage,

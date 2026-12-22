@@ -58,6 +58,18 @@ const cateringPackageSchema = new Schema<ICateringPackage>(
             min: 0,
             validate: Number.isInteger,
         },
+        preparationBufferMinutes: {
+            type: Number,
+            min: 0,
+            validate: Number.isInteger,
+            default: 60,
+        },
+        cleanupBufferMinutes: {
+            type: Number,
+            min: 0,
+            validate: Number.isInteger,
+            default: 60,
+        },
         menuItems: {
             type: [{
                 type: Schema.Types.ObjectId,

@@ -40,6 +40,17 @@ const normalizeImages = (images: unknown): string[] => {
     return cleaned;
 };
 
+/** Validates an optional buffer value (minutes) and falls back to the default when omitted. */
+const normalizeBufferMinutes = (value: number | undefined, field: string, fallback = 60): number => {
+    if (value === undefined || value === null) {
+        return fallback;
+    }
+    if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 24 * 60) {
+        throw new AppError(400, `${field} must be an integer between 0 and 1440 (minutes)`);
+    }
+    return value;
+};
+
 const validateGuestRange = (minimumGuests: number, maximumGuests: number): void => {
     if (!Number.isInteger(minimumGuests) || minimumGuests < 1) {
         throw new AppError(400, "minimumGuests must be a positive integer");
@@ -113,6 +124,8 @@ const createCateringPackage = async (payload: ICateringPackageInput) => {
     await validateReferences(managerId, categoryId);
 
     validateGuestRange(payload.minimumGuests, payload.maximumGuests);
+    const preparationBufferMinutes = normalizeBufferMinutes(payload.preparationBufferMinutes, "preparationBufferMinutes");
+    const cleanupBufferMinutes = normalizeBufferMinutes(payload.cleanupBufferMinutes, "cleanupBufferMinutes");
     const menuItems = await validateMenuItemIds(payload.menuItems, managerId);
 
     const slug = payload.slug?.trim() || createSlug(name);
@@ -133,6 +146,8 @@ const createCateringPackage = async (payload: ICateringPackageInput) => {
         slug,
         images: normalizeImages(payload.images),
         menuItems,
+        preparationBufferMinutes,
+        cleanupBufferMinutes,
     });
 };
 
@@ -270,6 +285,8 @@ const updateCateringPackage = async (id: string, payload: ICateringPackageUpdate
         "minimumGuests",
         "maximumGuests",
         "estimatedPreparationTime",
+        "preparationBufferMinutes",
+        "cleanupBufferMinutes",
         "menuItems",
         "features",
         "isFeatured",
@@ -321,6 +338,13 @@ const updateCateringPackage = async (id: string, payload: ICateringPackageUpdate
     const minimumGuests = updateData.minimumGuests ?? existing.minimumGuests;
     const maximumGuests = updateData.maximumGuests ?? existing.maximumGuests;
     validateGuestRange(minimumGuests, maximumGuests);
+
+    if (updateData.preparationBufferMinutes !== undefined) {
+        updateData.preparationBufferMinutes = normalizeBufferMinutes(updateData.preparationBufferMinutes, "preparationBufferMinutes");
+    }
+    if (updateData.cleanupBufferMinutes !== undefined) {
+        updateData.cleanupBufferMinutes = normalizeBufferMinutes(updateData.cleanupBufferMinutes, "cleanupBufferMinutes");
+    }
 
     if (updateData.slug !== undefined) {
         const duplicate = await CateringPackage.findOne({

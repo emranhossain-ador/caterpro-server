@@ -4,6 +4,8 @@ import {
     IBooking,
     IBookingContactInformation,
     IBookingPackageMenuItemSnapshot,
+    BookingIssueStatus,
+    IBookingIssueReport,
     IBookingPackageSnapshot,
     IBookingStatusHistory,
     PaymentStatus,
@@ -39,6 +41,31 @@ const packageSnapshotSchema = new Schema<IBookingPackageSnapshot>(
         maximumGuests: { type: Number, min: 1 },
         estimatedPreparationTime: { type: Number, min: 0 },
         menuItems: { type: [packageMenuItemSnapshotSchema], default: [] },
+    },
+    { _id: false },
+);
+
+const bookingIssueReportSchema = new Schema<IBookingIssueReport>(
+    {
+        description: { type: String, required: true, trim: true },
+        reportedBy: {
+            type: Schema.Types.ObjectId,
+            ref: "User",
+            required: true,
+        },
+        reportedAt: { type: Date, required: true },
+        status: {
+            type: String,
+            enum: Object.values(BookingIssueStatus),
+            default: BookingIssueStatus.OPEN,
+            required: true,
+        },
+        handledBy: {
+            type: Schema.Types.ObjectId,
+            ref: "User",
+        },
+        handledAt: { type: Date },
+        handlingNote: { type: String, trim: true },
     },
     { _id: false },
 );
@@ -92,6 +119,7 @@ const bookingSchema = new Schema<IBooking>(
         eventType: { type: String, required: true, trim: true },
         eventDate: { type: Date, required: true },
         eventTime: { type: String, required: true, trim: true },
+        eventEndTime: { type: String, required: true, trim: true },
         guestCount: {
             type: Number,
             required: true,
@@ -115,13 +143,22 @@ const bookingSchema = new Schema<IBooking>(
         paymentStatus: {
             type: String,
             enum: Object.values(PaymentStatus),
-            default: PaymentStatus.PENDING,
+            default: PaymentStatus.UNPAID,
             required: true,
         },
         statusHistory: {
             type: [statusHistorySchema],
             default: [],
         },
+        reportedIssue: { type: bookingIssueReportSchema },
+        isFlaggedFraudulent: { type: Boolean, default: false },
+        fraudReason: { type: String, trim: true },
+        fraudMarkedBy: {
+            type: Schema.Types.ObjectId,
+            ref: "User",
+        },
+        fraudMarkedAt: { type: Date },
+        adminNote: { type: String, trim: true },
         activeKey: { type: String },
         hiddenFromCustomerAt: { type: Date },
     },
@@ -131,5 +168,7 @@ const bookingSchema = new Schema<IBooking>(
 bookingSchema.index({ customerId: 1, createdAt: -1 });
 bookingSchema.index({ managerId: 1, createdAt: -1 });
 bookingSchema.index({ activeKey: 1 }, { unique: true, sparse: true });
+// Speeds up per-package, per-date conflict lookups.
+bookingSchema.index({ packageId: 1, eventDate: 1, bookingStatus: 1 });
 
 export const Booking = mongoose.model<IBooking>("Booking", bookingSchema);
