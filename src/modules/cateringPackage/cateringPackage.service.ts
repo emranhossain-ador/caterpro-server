@@ -136,8 +136,9 @@ const createCateringPackage = async (payload: ICateringPackageInput) => {
     });
 };
 
-const getAllCateringPackages = async () => {
-    return CateringPackage.find()
+const getAllCateringPackages = async (managerId?: string) => {
+    const filter = managerId ? { managerId } : {};
+    return CateringPackage.find(filter)
         .populate("menuItems")
         .sort({ createdAt: -1 })
         .exec();
@@ -148,6 +149,7 @@ const getPublicCateringPackages = async (filters: {
     categoryId?: string;
     minPrice?: number;
     maxPrice?: number;
+    featuredOnly?: boolean;
     sort?: "asc" | "desc";
     page?: number;
     pageSize?: number;
@@ -158,6 +160,7 @@ const getPublicCateringPackages = async (filters: {
         name?: { $regex: string; $options: "i" };
         categoryId?: string;
         pricePerPerson?: { $gte?: number; $lte?: number };
+        isFeatured?: boolean;
     } = {
         status: "PUBLISHED",
         availabilityStatus: { $ne: "UNAVAILABLE" },
@@ -167,6 +170,10 @@ const getPublicCateringPackages = async (filters: {
     if (search) {
         const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         query.name = { $regex: escaped, $options: "i" };
+    }
+
+    if (filters.featuredOnly) {
+        query.isFeatured = true;
     }
 
     if (filters.categoryId) {
@@ -205,7 +212,7 @@ const getPublicCateringPackages = async (filters: {
           : { createdAt: -1 };
 
     const items = await CateringPackage.find(query)
-        .populate("categoryId")
+        .populate("categoryId", "name slug")
         .sort(sort)
         .skip((page - 1) * pageSize)
         .limit(pageSize)
@@ -232,9 +239,9 @@ const getCateringPackageBySlug = async (slug: string) => {
         status: "PUBLISHED",
         availabilityStatus: { $ne: "UNAVAILABLE" },
     })
-        .populate("categoryId")
-        .populate("managerId")
-        .populate("menuItems");
+        .populate("categoryId", "name slug")
+        .populate("managerId", "businessName businessDescription businessPhone businessAddress businessLogo")
+        .populate("menuItems", "name description image category isAvailable");
 
     if (!result) {
         throw new AppError(404, "Catering package not found");

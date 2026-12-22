@@ -1,10 +1,31 @@
 import { NextFunction, Request, Response } from "express";
 import AppError from "../../errors/AppError.js";
+import { ManagerProfileService } from "../managerProfile/managerProfile.service.js";
 import { CateringPackageService } from "./cateringPackage.service.js";
+
+const currentManagerProfileId = async (res: Response) => {
+    const profile = await ManagerProfileService.getManagerProfileByUserId(res.locals.authUserId);
+    return profile._id.toString();
+};
+
+const assertPackageOwnerOrAdmin = async (managerId: unknown, res: Response) => {
+    if (res.locals.authUserRole === "admin") return;
+    const ownerId = typeof managerId === "string" ? managerId : String(managerId ?? "");
+    if (ownerId !== await currentManagerProfileId(res)) {
+        throw new AppError(403, "You may only manage your own catering packages");
+    }
+};
 
 const createCateringPackage = async (req: Request, res: Response, next: NextFunction) => {
     try {
-        const result = await CateringPackageService.createCateringPackage(req.body);
+        if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
+            throw new AppError(400, "A valid catering package payload is required");
+        }
+        const managerId = await currentManagerProfileId(res);
+        const result = await CateringPackageService.createCateringPackage({
+            ...req.body,
+            managerId,
+        });
         res.status(201).json({
             success: true,
             message: "Catering package created successfully",
@@ -17,7 +38,10 @@ const createCateringPackage = async (req: Request, res: Response, next: NextFunc
 
 const getAllCateringPackages = async (req: Request, res: Response, next: NextFunction) => {
     try {
-        const result = await CateringPackageService.getAllCateringPackages();
+        const managerId = res.locals.authUserRole === "admin"
+            ? undefined
+            : await currentManagerProfileId(res);
+        const result = await CateringPackageService.getAllCateringPackages(managerId);
         res.status(200).json({
             success: true,
             message: "Catering packages fetched successfully",
@@ -49,6 +73,7 @@ const getPublicCateringPackages = async (req: Request, res: Response, next: Next
             categoryId: typeof req.query.categoryId === "string" ? req.query.categoryId : undefined,
             minPrice: numberParam(req.query.minPrice, "minPrice"),
             maxPrice: numberParam(req.query.maxPrice, "maxPrice"),
+            featuredOnly: req.query.featuredOnly === "true",
             sort: rawSort as "asc" | "desc" | undefined,
             page: numberParam(req.query.page, "page"),
             pageSize: numberParam(req.query.pageSize, "pageSize"),
@@ -82,6 +107,7 @@ const getCateringPackageById = async (req: Request, res: Response, next: NextFun
     try {
         const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
         const result = await CateringPackageService.getCateringPackageById(id);
+        await assertPackageOwnerOrAdmin(result.managerId, res);
         res.status(200).json({
             success: true,
             message: "Catering package fetched successfully",
@@ -95,6 +121,11 @@ const getCateringPackageById = async (req: Request, res: Response, next: NextFun
 const updateCateringPackage = async (req: Request, res: Response, next: NextFunction) => {
     try {
         const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+        const existing = await CateringPackageService.getCateringPackageById(id);
+        await assertPackageOwnerOrAdmin(existing.managerId, res);
+        if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
+            throw new AppError(400, "A valid catering package update is required");
+        }
         const result = await CateringPackageService.updateCateringPackage(id, req.body);
         res.status(200).json({
             success: true,
@@ -109,6 +140,8 @@ const updateCateringPackage = async (req: Request, res: Response, next: NextFunc
 const deleteCateringPackage = async (req: Request, res: Response, next: NextFunction) => {
     try {
         const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+        const existing = await CateringPackageService.getCateringPackageById(id);
+        await assertPackageOwnerOrAdmin(existing.managerId, res);
         const result = await CateringPackageService.deleteCateringPackage(id);
         res.status(200).json({
             success: true,

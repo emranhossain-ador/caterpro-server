@@ -1,0 +1,15 @@
+import { Router } from "express";
+import authenticateJWT from "../../middlewares/authenticateJWT.js";
+import { authorizeRoles } from "../../middlewares/authorizeRoles.js";
+import { BookingController } from "./booking.controller.js";
+
+const router = Router();
+
+router.use(authenticateJWT);
+router.post("/", authorizeRoles("customer"), BookingController.createBooking);
+router.get("/", BookingController.getBookingsForUser);
+router.get("/:id", BookingController.getBookingById);
+router.patch("/:id/status", authorizeRoles("manager"), BookingController.updateBookingStatus);
+router.post("/:id/cancel", authorizeRoles("customer"), BookingController.cancelBooking);
+
+export const BookingRouters = router;
