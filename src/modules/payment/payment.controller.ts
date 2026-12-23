@@ -37,6 +37,23 @@ const listPayments = async (req: Request, res: Response, next: NextFunction) => 
     }
 };
 
+const downloadInvoice = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+        const bookingId = Array.isArray(req.params.bookingId) ? req.params.bookingId[0] : req.params.bookingId;
+        const { buffer, filename } = await PaymentService.getInvoiceForBooking(
+            bookingId,
+            res.locals.authUserId,
+            res.locals.authUserRole,
+        );
+        res.setHeader("Content-Type", "application/pdf");
+        res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+        res.setHeader("Content-Length", String(buffer.length));
+        res.status(200).send(buffer);
+    } catch (error) {
+        next(error);
+    }
+};
+
 const getPayment = async (req: Request, res: Response, next: NextFunction) => {
     try {
         const paymentId = Array.isArray(req.params.paymentId) ? req.params.paymentId[0] : req.params.paymentId;
@@ -47,4 +64,4 @@ const getPayment = async (req: Request, res: Response, next: NextFunction) => {
     }
 };
 
-export const PaymentController = { createCheckoutSession, handleWebhook, listPayments, getPayment };
+export const PaymentController = { createCheckoutSession, handleWebhook, listPayments, downloadInvoice, getPayment };

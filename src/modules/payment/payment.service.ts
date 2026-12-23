@@ -6,6 +6,8 @@ import { ManagerProfile } from "../managerProfile/managerProfile.model.js";
 import { Payment } from "./payment.model.js";
 import { StripeGateway } from "./stripe.gateway.js";
 import { isBookingPaymentEligible, toMinorUnits } from "./payment.rules.js";
+import { buildInvoicePdf } from "./invoice.pdf.js";
+import { notifyBookingEvent } from "../notification/notification.service.js";
 import type Stripe from "stripe";
 import type { IPaymentSummary } from "./payment.interface.js";
 
@@ -226,7 +228,7 @@ const processPaidCheckout = async (
     }
 
     const paidAt = new Date(event.created * 1000);
-    await runWithTransaction(async (dbSession) => {
+    const newlyPaid = await runWithTransaction(async (dbSession) => {
         const currentPayment = await Payment.findById(payment._id).session(dbSession ?? null);
         if (!currentPayment) throw new AppError(404, "Payment attempt not found");
         if (currentPayment.status === "FAILED") {
@@ -265,8 +267,28 @@ const processPaidCheckout = async (
         booking.paymentTransactionId = paymentIntentId;
         booking.paidAt = currentPayment.paidAt ?? paidAt;
         await booking.save({ session: dbSession });
-        return true;
+        return !eventAlreadyProcessed;
     });
+
+    // Notify once per payment; duplicate webhook deliveries return false above.
+    if (newlyPaid) {
+        const booking = await Booking.findById(references.bookingId)
+            .select("customerId managerId bookingNumber packageSnapshot.name")
+            .lean();
+        if (booking) {
+            await notifyBookingEvent({
+                booking: {
+                    _id: booking._id as mongoose.Types.ObjectId,
+                    customerId: booking.customerId as mongoose.Types.ObjectId,
+                    managerId: booking.managerId as mongoose.Types.ObjectId,
+                },
+                title: "Payment received",
+                message: `${booking.packageSnapshot.name} · ${booking.bookingNumber}: ${payment.currency.toUpperCase()} ${payment.amount.toLocaleString("en-IN")} paid in full.`,
+                type: "PAYMENT_RECEIVED",
+                audience: ["customer", "manager"],
+            });
+        }
+    }
 };
 
 const processFailedCheckout = async (event: Stripe.Event, eventSession: Stripe.Checkout.Session) => {
@@ -279,7 +301,7 @@ const processFailedCheckout = async (event: Stripe.Event, eventSession: Stripe.C
         status: "PENDING",
     });
     if (!payment || payment.processedEventIds.includes(event.id)) return;
-    await Payment.updateOne(
+    const result = await Payment.updateOne(
         { _id: payment._id, status: "PENDING" },
         {
             $set: { status: "FAILED", failureReason: `Stripe Checkout ${event.type}` },
@@ -287,6 +309,24 @@ const processFailedCheckout = async (event: Stripe.Event, eventSession: Stripe.C
             $addToSet: { processedEventIds: event.id },
         },
     );
+    if (result.modifiedCount) {
+        const booking = await Booking.findById(payment.bookingId)
+            .select("customerId managerId bookingNumber packageSnapshot.name")
+            .lean();
+        if (booking) {
+            await notifyBookingEvent({
+                booking: {
+                    _id: booking._id as mongoose.Types.ObjectId,
+                    customerId: booking.customerId as mongoose.Types.ObjectId,
+                    managerId: booking.managerId as mongoose.Types.ObjectId,
+                },
+                title: "Payment failed",
+                message: `${booking.packageSnapshot.name} · ${booking.bookingNumber}: the Stripe payment did not complete. You can retry from the booking.`,
+                type: "PAYMENT_FAILED",
+                audience: ["customer"],
+            });
+        }
+    }
 };
 
 const handleStripeWebhook = async (rawBody: Buffer, signature: string) => {
@@ -438,9 +478,58 @@ const getPaymentsForUser = async (userId: string, role: string): Promise<IPaymen
     });
 };
 
+const getInvoiceForBooking = async (bookingId: string, userId: string, role: string) => {
+    if (!mongoose.isValidObjectId(bookingId)) throw new AppError(400, "Invalid booking ID");
+    const booking = await Booking.findById(bookingId);
+    if (!booking) throw new AppError(404, "Booking not found");
+
+    if (role === "customer") {
+        if (String(booking.customerId) !== userId) throw new AppError(404, "Booking not found");
+    } else if (role === "manager") {
+        const manager = await ManagerProfile.findOne({ userId }).select("_id").lean();
+        if (!manager || String(booking.managerId) !== String(manager._id)) throw new AppError(404, "Booking not found");
+    } else if (role !== "admin") {
+        throw new AppError(403, "You do not have permission to view this invoice");
+    }
+
+    if (booking.paymentStatus !== PaymentStatus.PAID) {
+        throw new AppError(409, "An invoice is available only after the booking payment is completed");
+    }
+    const payment = booking.paymentRecordId
+        ? await Payment.findById(booking.paymentRecordId)
+        : await Payment.findOne({ bookingId: booking._id, status: "PAID" });
+    if (!payment || payment.status !== "PAID") {
+        throw new AppError(404, "No completed payment was found for this booking");
+    }
+    const paidAt = payment.paidAt ?? booking.paidAt;
+    if (!paidAt) throw new AppError(409, "The payment date is not recorded for this booking");
+
+    const buffer = await buildInvoicePdf({
+        invoiceNumber: `INV-${booking.bookingNumber}`,
+        bookingNumber: booking.bookingNumber,
+        packageName: booking.packageSnapshot.name,
+        customerName: booking.contactInformation.name,
+        customerPhone: booking.contactInformation.phone,
+        customerEmail: booking.contactInformation.email,
+        eventType: booking.eventType,
+        eventDate: booking.eventDate,
+        eventTime: booking.eventTime,
+        eventEndTime: booking.eventEndTime,
+        venue: booking.eventLocation,
+        guestCount: booking.guestCount,
+        pricePerPerson: booking.pricePerPerson,
+        totalAmount: booking.totalAmount,
+        transactionId: payment.stripePaymentIntentId ?? booking.paymentTransactionId ?? "Not recorded",
+        paidAt,
+        currency: payment.currency,
+    });
+    return { buffer, filename: `caterpro-invoice-${booking.bookingNumber}.pdf` };
+};
+
 export const PaymentService = {
     createCheckoutSession,
     handleStripeWebhook,
     getPaymentForCustomer,
     getPaymentsForUser,
+    getInvoiceForBooking,
 };

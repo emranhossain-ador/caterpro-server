@@ -5,6 +5,7 @@ import mongoose from "mongoose";
 import type Stripe from "stripe";
 import { Booking, } from "../../src/modules/booking/booking.model.js";
 import { BookingStatus, PaymentStatus } from "../../src/modules/booking/booking.interface.js";
+import { ManagerProfile } from "../../src/modules/managerProfile/managerProfile.model.js";
 import { Payment } from "../../src/modules/payment/payment.model.js";
 import { PaymentService } from "../../src/modules/payment/payment.service.js";
 import { StripeGateway } from "../../src/modules/payment/stripe.gateway.js";
@@ -209,4 +210,41 @@ testIf("a paid booking cannot start another checkout, and repeated webhook event
     assert.equal(await Payment.countDocuments({ bookingId: booking._id, status: "PAID" }), 1);
     assert.equal((await Payment.findById(checkout.paymentId))?.processedEventIds.filter((id) => id === eventId).length, 1);
     await assert.rejects(() => createAttempt(String(booking._id), customerId), /already been paid/i);
+});
+
+testIf("PDF invoice is limited to the paying customer, assigned manager, and admin", async () => {
+    const { booking, customerId } = await makeBooking();
+    await assert.rejects(
+        () => PaymentService.getInvoiceForBooking(String(booking._id), customerId, "customer"),
+        /invoice is available only after/i,
+    );
+
+    const checkout = await createAttempt(String(booking._id), customerId);
+    const paidAt = new Date();
+    const manager = await ManagerProfile.create({ userId: new mongoose.Types.ObjectId(), businessName: "Invoice Manager" });
+    const otherManager = await ManagerProfile.create({ userId: new mongoose.Types.ObjectId(), businessName: "Other Manager" });
+    await Payment.updateOne(
+        { _id: checkout.paymentId },
+        { $set: { status: "PAID", stripePaymentIntentId: "pi_invoice_test", paidAt }, $unset: { activeBookingKey: "" } },
+    );
+    await Booking.updateOne(
+        { _id: booking._id },
+        { $set: { paymentStatus: PaymentStatus.PAID, paymentRecordId: checkout.paymentId, paymentTransactionId: "pi_invoice_test", paidAt, managerId: manager._id } },
+    );
+
+    const ownerInvoice = await PaymentService.getInvoiceForBooking(String(booking._id), customerId, "customer");
+    assert.equal(ownerInvoice.buffer.subarray(0, 5).toString("latin1"), "%PDF-");
+    assert.match(ownerInvoice.filename, /\.pdf$/);
+
+    assert.equal((await PaymentService.getInvoiceForBooking(String(booking._id), String(manager.userId), "manager")).buffer.subarray(0, 5).toString("latin1"), "%PDF-");
+    assert.equal((await PaymentService.getInvoiceForBooking(String(booking._id), newCustomerId(), "admin")).buffer.subarray(0, 5).toString("latin1"), "%PDF-");
+
+    await assert.rejects(
+        () => PaymentService.getInvoiceForBooking(String(booking._id), newCustomerId(), "customer"),
+        /Booking not found/,
+    );
+    await assert.rejects(
+        () => PaymentService.getInvoiceForBooking(String(booking._id), String(otherManager.userId), "manager"),
+        /Booking not found/,
+    );
 });

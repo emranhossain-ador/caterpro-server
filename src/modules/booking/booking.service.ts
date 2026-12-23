@@ -33,6 +33,8 @@ import {
 } from "./availability.js";
 import { Booking } from "./booking.model.js";
 import { SlotLock } from "./slotLock.model.js";
+import { notifyBookingEvent } from "../notification/notification.service.js";
+import type { NotificationType } from "../notification/notification.interface.js";
 
 const generateBookingNumber = (): string =>
     `BK-${Date.now()}-${randomBytes(5).toString("hex").toUpperCase()}`;
@@ -423,8 +425,9 @@ const createBooking = async (customerId: string, payload: ICreateBookingInput) =
     if (!slotLocks) {
         throw new AppError(409, "This slot is being reserved by another customer. Please try again.");
     }
+    let booking: InstanceType<typeof Booking> | null = null;
     try {
-        return await runWithTransaction(async (session) => {
+        booking = await runWithTransaction(async (session) => {
             // Release expired PENDING holds across the buffered date window before checking conflicts.
             await expireStalePendingHolds(packageId, dateKey, session);
 
@@ -466,6 +469,15 @@ const createBooking = async (customerId: string, payload: ICreateBookingInput) =
     } finally {
         await releaseSlotLocks(packageId, slotLocks.dates, slotLocks.owner);
     }
+    if (!booking) throw new AppError(500, "Booking creation did not complete");
+    await notifyBookingEvent({
+        booking,
+        title: "New booking request",
+        message: `${booking.packageSnapshot.name} for ${booking.contactInformation.name} on ${dateKey} (${eventTime} - ${eventEndTime}).`,
+        type: "BOOKING_CREATED",
+        audience: ["manager", "admin"],
+    });
+    return booking;
 };
 
 /**
@@ -647,6 +659,23 @@ const updateBookingStatus = async (
         note,
     });
     await booking.save();
+    const statusNotices: Partial<Record<BookingStatus, { title: string; type: NotificationType }>> = {
+        [BookingStatus.CONFIRMED]: { title: "Booking confirmed", type: "BOOKING_CONFIRMED" },
+        [BookingStatus.REJECTED]: { title: "Booking rejected", type: "BOOKING_REJECTED" },
+        [BookingStatus.PREPARATION]: { title: "Preparation started", type: "BOOKING_PREPARATION" },
+        [BookingStatus.IN_PROGRESS]: { title: "Event in progress", type: "BOOKING_IN_PROGRESS" },
+        [BookingStatus.COMPLETED]: { title: "Event completed", type: "BOOKING_COMPLETED" },
+    };
+    const notice = statusNotices[payload.status];
+    if (notice) {
+        await notifyBookingEvent({
+            booking,
+            title: notice.title,
+            message: `Booking ${booking.bookingNumber} (${booking.packageSnapshot.name}) is now ${payload.status.toLowerCase()}.${note ? ` Note: ${note}` : ""}${payload.status === BookingStatus.COMPLETED ? " You can now complete payment from the booking." : ""}`,
+            type: notice.type,
+            audience: ["customer"],
+        });
+    }
     return booking;
 };
 
@@ -683,6 +712,13 @@ const reportBookingIssue = async (id: string, userId: string, role: string, payl
         status: BookingIssueStatus.OPEN,
     };
     await booking.save();
+    await notifyBookingEvent({
+        booking,
+        title: "Issue reported",
+        message: `${booking.packageSnapshot.name} · ${booking.bookingNumber}: ${description}`,
+        type: "BOOKING_ISSUE",
+        audience: role === "customer" ? ["manager", "admin"] : ["customer", "admin"],
+    });
     return booking;
 };
 
@@ -773,6 +809,24 @@ const reviewBookingAsAdmin = async (id: string, adminId: string, payload: IAdmin
     }
 
     await booking.save();
+    if (payload.isFlaggedFraudulent) {
+        await notifyBookingEvent({
+            booking,
+            title: "Booking flagged for fraud review",
+            message: `${booking.packageSnapshot.name} · ${booking.bookingNumber}: ${fraudReason ?? "Flagged by an administrator"}`,
+            type: "BOOKING_FRAUD",
+            audience: ["customer", "manager"],
+        });
+    }
+    if (payload.cancelBooking) {
+        await notifyBookingEvent({
+            booking,
+            title: "Booking cancelled by admin",
+            message: `${booking.packageSnapshot.name} · ${booking.bookingNumber} was cancelled during a fraud review.`,
+            type: "BOOKING_CANCELLED",
+            audience: ["customer", "manager"],
+        });
+    }
     return booking;
 };
 
@@ -823,6 +877,13 @@ const cancelBooking = async (id: string, customerId: string, note?: string) => {
         note: cleanNote || "Cancelled by customer",
     });
     await booking.save();
+    await notifyBookingEvent({
+        booking,
+        title: "Booking cancelled by customer",
+        message: `${booking.packageSnapshot.name} · ${booking.bookingNumber}${cleanNote ? `: ${cleanNote}` : ""}`,
+        type: "BOOKING_CANCELLED",
+        audience: ["manager", "admin"],
+    });
     return booking;
 };
 
