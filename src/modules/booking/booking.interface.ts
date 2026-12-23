@@ -82,6 +82,9 @@ export interface IBooking {
     totalAmount: number;
     bookingStatus: BookingStatus;
     paymentStatus: PaymentStatus;
+    paymentRecordId?: Types.ObjectId;
+    paymentTransactionId?: string;
+    paidAt?: Date;
     statusHistory: IBookingStatusHistory[];
     reportedIssue?: IBookingIssueReport;
     isFlaggedFraudulent?: boolean;

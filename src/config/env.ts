@@ -13,4 +13,8 @@ export const env = {
     NODE_ENV: process.env.NODE_ENV ?? 'development',
     MONGO_DB_URL: getEnv('MONGO_DB_URL'),
     JWT_SECRET: getEnv('JWT_SECRET'),
+    STRIPE_SECRET_KEY: process.env.STRIPE_SECRET_KEY,
+    STRIPE_WEBHOOK_SECRET: process.env.STRIPE_WEBHOOK_SECRET,
+    STRIPE_CURRENCY: (process.env.STRIPE_CURRENCY ?? 'bdt').toLowerCase(),
+    WEB_BASE_URL: (process.env.WEB_BASE_URL ?? 'http://localhost:3000').replace(/\/$/, ''),
 };

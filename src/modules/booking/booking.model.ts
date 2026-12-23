@@ -146,6 +146,9 @@ const bookingSchema = new Schema<IBooking>(
             default: PaymentStatus.UNPAID,
             required: true,
         },
+        paymentRecordId: { type: Schema.Types.ObjectId, ref: "Payment" },
+        paymentTransactionId: { type: String, trim: true },
+        paidAt: { type: Date },
         statusHistory: {
             type: [statusHistorySchema],
             default: [],
