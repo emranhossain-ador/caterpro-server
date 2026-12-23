@@ -660,6 +660,9 @@ const reportBookingIssue = async (id: string, userId: string, role: string, payl
     const managerProfile = role === "manager"
         ? await ManagerProfile.findOne({ userId }).select("_id")
         : null;
+    if (role === "manager" && !managerProfile) {
+        throw new AppError(403, "Only a registered catering manager can report booking issues");
+    }
     const booking = await Booking.findOne({
         _id: id,
         ...(role === "manager"

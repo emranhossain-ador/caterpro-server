@@ -15,6 +15,7 @@ import { BookingStatus } from "../../src/modules/booking/booking.interface.js";
 import { Booking } from "../../src/modules/booking/booking.model.js";
 import { BookingService } from "../../src/modules/booking/booking.service.js";
 import { CateringPackage } from "../../src/modules/cateringPackage/cateringPackage.model.js";
+import { ManagerProfile } from "../../src/modules/managerProfile/managerProfile.model.js";
 
 const mongoUrl = process.env.TEST_MONGO_DB_URL;
 const dbName = `caterpro_availability_test_${Date.now()}_${process.pid}`;
@@ -222,4 +223,39 @@ testIf("invalid dates and time ranges are rejected", async () => {
         () => BookingService.createBooking(newCustomer(), bookingPayload(packageId, { eventDate: "2020-01-01" })),
         /cannot be in the past/,
     );
+});
+
+testIf("owners are isolated: other customers and managers cannot access or change a booking", async () => {
+    const packageId = await makePackage();
+    const owner = newCustomer();
+    const booking = await BookingService.createBooking(owner, bookingPayload(packageId));
+
+    const stranger = newCustomer();
+    await assert.rejects(
+        () => BookingService.getBookingByIdForUser(String(booking._id), stranger),
+        /Booking not found/,
+    );
+    await assert.rejects(
+        () => BookingService.cancelBooking(String(booking._id), stranger),
+        /Booking not found/,
+    );
+
+    const managerA = await ManagerProfile.create({ userId: new mongoose.Types.ObjectId(), businessName: "Owner Manager" });
+    const managerB = await ManagerProfile.create({ userId: new mongoose.Types.ObjectId(), businessName: "Other Manager" });
+    await Booking.updateOne({ _id: booking._id }, { $set: { managerId: managerA._id } });
+
+    await assert.rejects(
+        () => BookingService.updateBookingStatus(String(booking._id), String(managerB.userId), { status: BookingStatus.CONFIRMED }),
+        /Booking not found/,
+    );
+    await assert.rejects(
+        () => BookingService.getBookingByIdForUser(String(booking._id), String(managerB.userId)),
+        /Booking not found/,
+    );
+
+    const confirmed = await BookingService.updateBookingStatus(String(booking._id), String(managerA.userId), { status: BookingStatus.CONFIRMED });
+    assert.equal(confirmed.bookingStatus, BookingStatus.CONFIRMED);
+
+    const adminView = await BookingService.getBookingByIdForUser(String(booking._id), newCustomer(), "admin");
+    assert.equal(String(adminView._id), String(booking._id));
 });

@@ -8,7 +8,7 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "type-check": "tsc --noEmit",
-    "test": "tsx --test tests/unit/availability.test.ts tests/unit/payment.test.ts",
+    "test": "tsx --test tests/unit/availability.test.ts tests/unit/payment.test.ts tests/unit/assistant.test.ts tests/unit/auth.test.ts",
     "test:integration": "tsx --test tests/integration/booking-availability.test.ts tests/integration/payment.test.ts"
   },
   "keywords": [],
